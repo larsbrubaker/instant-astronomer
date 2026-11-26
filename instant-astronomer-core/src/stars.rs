@@ -569,6 +569,15 @@ fn wrap_360(a: f64) -> f64 {
     v
 }
 
+fn wrap_2pi(a: f64) -> f64 {
+    let two_pi = 2.0 * PI;
+    let mut v = a % two_pi;
+    if v < 0.0 {
+        v += two_pi;
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,13 +731,4 @@ mod tests {
             );
         }
     }
-}
-
-fn wrap_2pi(a: f64) -> f64 {
-    let two_pi = 2.0 * PI;
-    let mut v = a % two_pi;
-    if v < 0.0 {
-        v += two_pi;
-    }
-    v
 }

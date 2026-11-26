@@ -57,6 +57,8 @@ impl WrappingRow {
         self
     }
 
+    // A builder step like agg-gui's own `FlexRow::add`, not `std::ops::Add`.
+    #[allow(clippy::should_implement_trait)]
     pub fn add(mut self, child: Box<dyn Widget>) -> Self {
         self.children.push(child);
         self

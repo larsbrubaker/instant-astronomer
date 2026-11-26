@@ -311,10 +311,7 @@ mod tests {
     /// chord shortcut, the off-axis cases here will fail.
     #[test]
     fn sun_dir_matches_perspective_projection_at_multiple_yaws() {
-        use crate::math::{
-            equatorial_to_horizontal, horizontal_to_cartesian,
-            HorizontalCoords,
-        };
+        use crate::math::{equatorial_to_horizontal, horizontal_to_cartesian};
         use nalgebra::{UnitQuaternion, Vector3};
 
         // Equator observer at LST=0. Moon at alt=45° due north

@@ -148,7 +148,7 @@ pub fn compute_local_sidereal_time(timestamp_ms: i64, longitude_rad: f64) -> f64
         + t * t * (0.000387933 - t / 38_710_000.0);
 
     // Normalize GMST to 0 to 360 degrees
-    gmst = gmst % 360.0;
+    gmst %= 360.0;
     if gmst < 0.0 {
         gmst += 360.0;
     }
@@ -287,7 +287,7 @@ fn unix_ms_for_lst(target_lst_rad: f64, longitude_rad: f64, around_ts_ms: i64) -
     }
     // Sidereal day = 86_164.0905 s ≈ 23h56m4.0905s. So a 2π gain in
     // LST takes one sidereal day; per-radian it's 86_164 / (2π) s.
-    let seconds_per_rad: f64 = 86_164.0905 / (2.0 * PI);
+    let seconds_per_rad: f64 = 86_164.090_5 / (2.0 * PI);
     around_ts_ms + (delta * seconds_per_rad * 1000.0) as i64
 }
 
@@ -417,7 +417,7 @@ mod tests {
         let timestamp_ms = 1779836400000; // Sometime in 2026
         let longitude = -104.9903 * PI / 180.0; // Denver
         let lst = compute_local_sidereal_time(timestamp_ms, longitude);
-        assert!(lst >= 0.0 && lst < 2.0 * PI);
+        assert!((0.0..2.0 * PI).contains(&lst));
     }
 
     #[test]
@@ -446,7 +446,7 @@ mod tests {
     /// - Zenith (0,1,0) should stay at +Y (yaw doesn't tilt the head).
     #[test]
     fn yaw_rotates_around_zenith_not_north() {
-        let r = device_orientation_matrix((PI / 2.0).into(), 0.0, 0.0);
+        let r = device_orientation_matrix(PI / 2.0, 0.0, 0.0);
         let north = nalgebra::Vector3::new(0.0, 0.0, 1.0);
         let zenith = nalgebra::Vector3::new(0.0, 1.0, 0.0);
         let n_rot = r * north;
@@ -467,7 +467,7 @@ mod tests {
     /// = +90°) brings the zenith to the camera-forward direction (+Z).
     #[test]
     fn pitch_brings_zenith_into_view_when_looking_up() {
-        let r = device_orientation_matrix(0.0, (PI / 2.0).into(), 0.0);
+        let r = device_orientation_matrix(0.0, PI / 2.0, 0.0);
         let zenith = nalgebra::Vector3::new(0.0, 1.0, 0.0);
         let z_rot = r * zenith;
         assert!(z_rot.x.abs() < 1e-9, "z_rot.x = {}", z_rot.x);
@@ -604,7 +604,7 @@ mod tests {
         // 2025-01-01T00:00:00Z = 1735689600000 ms
         let midnight = 1_735_689_600_000_i64;
         assert_eq!(format_hhmm(midnight, 0), "12:00am");
-        assert_eq!(format_hhmm(midnight + 1 * 3_600_000, 0), "1:00am");
+        assert_eq!(format_hhmm(midnight + 3_600_000, 0), "1:00am");
         assert_eq!(format_hhmm(midnight + 11 * 3_600_000, 0), "11:00am");
         assert_eq!(format_hhmm(midnight + 12 * 3_600_000, 0), "12:00pm");
         assert_eq!(format_hhmm(midnight + 13 * 3_600_000, 0), "1:00pm");
