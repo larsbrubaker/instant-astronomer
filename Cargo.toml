@@ -6,16 +6,16 @@ default-members = ["instant-astronomer-core", "instant-astronomer-native"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.88"
 authors = ["Lars Brubaker <larsbrubaker@matterhackers.com>"]
 license = "MIT"
 repository = "https://github.com/larsbrubaker/instant-astronomer"
 
 [workspace.dependencies]
-agg-gui = "0.5.1"
+agg-gui = "0.6.0"
 # The published wgpu renderer and native winit shell extracted from demo code.
-agg-gui-wgpu = "0.5.3"
-agg-gui-shell = "0.5.2"
+agg-gui-wgpu = "0.8.0"
+agg-gui-shell = "0.8.0"
 # The browser shell (`web_shell`: canvas + rAF loop + DOM input) has no
 # published crate yet — the wasm shim still takes it from the repo-only
 # demo-wgpu shim, which re-exports agg-gui-wgpu underneath.
