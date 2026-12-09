@@ -3,7 +3,7 @@
 //! Thinnest possible browser shim: everything platform-generic (canvas
 //! sizing, wgpu/WebGL2 surface, the rAF loop, DOM pointer / wheel /
 //! keyboard / clipboard listeners, DPR + client-platform detection) lives
-//! in `demo_wgpu::web_shell`. This crate contributes only what is
+//! in `agg-gui-web-shell`. This crate contributes only what is
 //! genuinely specific to Instant-Astronomer in a browser:
 //!
 //! - the [`AstronomerPlatform`] implementation (navigator.geolocation,
@@ -18,7 +18,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use demo_wgpu::web_shell;
+use agg_gui::App;
+use agg_gui_web_shell::{Backend, RedrawPolicy, WebShellConfig, WebShellHost};
 use instant_astronomer_core::{
     build_astronomer_app, load_default_font, AstronomerHandles, AstronomerPlatform,
 };
@@ -66,7 +67,7 @@ impl AstronomerPlatform for WasmPlatform {
             Closure::new(move |pos: web_sys::Position| {
                 let coords = pos.coords();
                 apply(coords.latitude(), coords.longitude());
-                web_shell::mark_dirty();
+                agg_gui_web_shell::mark_dirty();
             });
         let error: Closure<dyn FnMut(web_sys::PositionError)> =
             Closure::new(move |err: web_sys::PositionError| {
@@ -88,27 +89,34 @@ impl AstronomerPlatform for WasmPlatform {
     }
 }
 
+/// Advances the projection clock every tick. Celestial-body positions depend
+/// on wall time, so the shell runs with [`RedrawPolicy::Continuous`] and the
+/// sky repaints every frame.
+struct ProjectionClock;
+
+impl WebShellHost for ProjectionClock {
+    fn on_tick(&mut self, _app: &mut App) {
+        HANDLES.with(|h| {
+            if let Some(h) = h.borrow().as_ref() {
+                h.timestamp_ms.set(js_sys::Date::now() as i64);
+            }
+        });
+    }
+}
+
 #[wasm_bindgen(start)]
 pub fn start() {
-    web_shell::start(
-        "astronomer-canvas",
-        || {
-            let (app, handles) = build_astronomer_app(load_default_font(), WasmPlatform);
-            HANDLES.with(|h| *h.borrow_mut() = Some(handles));
-            app
-        },
-        // Advance the projection clock every tick and keep the loop hot —
-        // celestial-body positions depend on wall time, so the sky must
-        // repaint continuously.
-        || {
-            HANDLES.with(|h| {
-                if let Some(h) = h.borrow().as_ref() {
-                    h.timestamp_ms.set(js_sys::Date::now() as i64);
-                }
-            });
-            web_shell::mark_dirty();
-        },
-    );
+    let config = WebShellConfig::new("astronomer-canvas")
+        .with_backend(Backend::WebGl2)
+        .with_device_label("instant-astronomer-wasm")
+        .with_redraw_policy(RedrawPolicy::Continuous);
+    // A failure is already on the console and in the shell's error panel by
+    // the time `start` returns it; there is nothing to add.
+    let _ = agg_gui_web_shell::start(config, |_init| {
+        let (app, handles) = build_astronomer_app(load_default_font(), WasmPlatform);
+        HANDLES.with(|h| *h.borrow_mut() = Some(handles));
+        Ok((app, ProjectionClock))
+    });
 }
 
 /// Push a compass + tilt reading from the browser's `deviceorientation`
@@ -138,7 +146,7 @@ pub fn on_device_orientation(alpha_deg: f64, beta_deg: f64, gamma_deg: f64) {
             );
         }
     });
-    web_shell::mark_dirty();
+    agg_gui_web_shell::mark_dirty();
 }
 
 /// Set the user's latitude / longitude in **degrees** directly from the
@@ -152,5 +160,5 @@ pub fn set_location_degrees(latitude_deg: f64, longitude_deg: f64) {
         }
     });
     agg_gui::animation::request_draw();
-    web_shell::mark_dirty();
+    agg_gui_web_shell::mark_dirty();
 }

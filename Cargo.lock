@@ -986,22 +986,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7046468a81e6a002061c01e6a7c83139daf91b11c30e66795b13217c2d885c8b"
 
 [[package]]
-name = "demo-wgpu"
-version = "0.1.0"
-dependencies = [
- "agg-gui",
- "agg-gui-shell",
- "agg-gui-web-shell",
- "agg-gui-wgpu",
- "agg-rust",
- "bytemuck",
- "log",
- "pollster",
- "web-time",
- "wgpu",
-]
-
-[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1976,8 +1960,7 @@ name = "instant-astronomer-wasm"
 version = "0.1.0"
 dependencies = [
  "agg-gui",
- "agg-gui-wgpu",
- "demo-wgpu",
+ "agg-gui-web-shell",
  "instant-astronomer-core",
  "js-sys",
  "wasm-bindgen",
@@ -5498,3 +5481,7 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[patch.unused]]
+name = "manifold-rust"
+version = "0.19.8"

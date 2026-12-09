@@ -9,7 +9,7 @@
   is the entire visible app. The window/canvas, wgpu surface, event loop,
   and ALL input forwarding (pointer, wheel, keyboard, clipboard, DPR,
   client-platform detection) live in the shared shells
-  `demo_wgpu::native_shell` / `demo_wgpu::web_shell` (agg-gui workspace).
+  `agg-gui-shell` / `agg-gui-web-shell` (agg-gui workspace).
   The shims contain ONLY app-specific glue: the `AstronomerPlatform`
   impl, sensor/geolocation exports, and the per-frame clock tick. Do not
   add generic plumbing to a shim — extend the shared shells instead so
