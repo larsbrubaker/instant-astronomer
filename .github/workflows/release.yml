@@ -27,4 +27,10 @@ jobs:
       ico: assets/icon/instant-astronomer.ico
       png: assets/icon/instant-astronomer-1024.png
       uninstall-guid: "{767A35AB-9489-451B-81B3-BDF51DF3E3A2}"
+      # The bundled fonts' licenses (SIL OFL 1.1) ship beside the app with the README and LICENSE.
+      files: >-
+        README.md
+        LICENSE
+        instant-astronomer-core/assets/CascadiaCode-LICENSE-OFL.txt
+        instant-astronomer-core/assets/FontAwesome-LICENSE-OFL.txt
       macos-category: public.app-category.education
