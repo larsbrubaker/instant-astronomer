@@ -34,3 +34,7 @@ jobs:
         instant-astronomer-core/assets/CascadiaCode-LICENSE-OFL.txt
         instant-astronomer-core/assets/FontAwesome-LICENSE-OFL.txt
       macos-category: public.app-category.education
+    # The app's CrashReporter ingest key: compiled into the release build, and used to upload
+    # its symbols. Without it the release still builds, but never sends crash reports.
+    secrets:
+      CRASH_REPORTER_KEY: ${{ secrets.CRASH_REPORTER_KEY }}

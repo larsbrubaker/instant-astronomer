@@ -136,6 +136,17 @@ pub fn build_astronomer_app<P: AstronomerPlatform>(
     font: Arc<Font>,
     platform: P,
 ) -> (App, AstronomerHandles) {
+    build_astronomer_app_with(font, platform, Vec::new())
+}
+
+/// [`build_astronomer_app`] with `overlays` stacked above the app: sheets a
+/// shell owns, such as the native shell's crash-report prompt (the crash
+/// reporter is native-only, so the core does not depend on it).
+pub fn build_astronomer_app_with<P: AstronomerPlatform>(
+    font: Arc<Font>,
+    platform: P,
+    overlays: Vec<Box<dyn agg_gui::widget::Widget>>,
+) -> (App, AstronomerHandles) {
     let platform = Rc::new(platform);
     // Closure the SkyView calls every frame to format rise/set in the
     // user's local time. Wraps the platform Rc by clone — the
@@ -267,5 +278,13 @@ pub fn build_astronomer_app<P: AstronomerPlatform>(
         .add(Box::new(tape_widget))
         .add(Box::new(panel.bottom));
 
-    (App::new(Box::new(root)), handles)
+    let mut root: Box<dyn agg_gui::widget::Widget> = Box::new(root);
+    if !overlays.is_empty() {
+        let mut stack = Stack::new().add(root);
+        for overlay in overlays {
+            stack = stack.add(overlay);
+        }
+        root = Box::new(stack);
+    }
+    (App::new(root), handles)
 }

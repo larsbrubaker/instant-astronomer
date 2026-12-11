@@ -22,3 +22,8 @@ agg-gui-shell = { workspace = true }
 # `time` with `local-offset` so the clock readout shows real DST-correct
 # local time on native (no IANA tz lookup; uses OS time zone APIs).
 time = { version = "0.3", features = ["local-offset"] }
+# The per-user config folder, where crash reports are kept (the app has no settings file).
+dirs = "6"
+# Panic reports to the MatterHackers CrashReporter, with the user's consent; the release
+# workflow compiles the ingest key in (CRASH_REPORTER_KEY), so other builds never send.
+crash-report = { version = "0.1", features = ["agg-gui"] }

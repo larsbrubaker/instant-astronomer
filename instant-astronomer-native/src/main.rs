@@ -5,13 +5,15 @@
 //! device-loss recovery) lives in the published `agg-gui-shell` crate.
 //! This file contributes only what is genuinely specific to
 //! Instant-Astronomer on desktop: the [`AstronomerPlatform`]
-//! implementation and the per-frame clock tick.
+//! implementation, the per-frame clock tick, and the crash reporter (panics
+//! are saved in the per-user config folder and offered on the next start).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use agg_gui_shell::{run, Frame, ShellConfig, ShellError, ShellHost};
 use instant_astronomer_core::{
-    build_astronomer_app, load_default_font, AstronomerHandles, AstronomerPlatform,
+    build_astronomer_app_with, load_default_font, AstronomerHandles, AstronomerPlatform,
 };
 
 /// Desktop implementation of the platform capability surface.
@@ -55,11 +57,38 @@ impl ShellHost for AstronomerHost {
     }
 }
 
+/// The app's display name: the window title and the crash prompt's.
+const APP_NAME: &str = "Instant-Astronomer";
+
 fn main() -> Result<(), ShellError> {
+    // Panic reports go in the per-user config folder (the app keeps no other
+    // settings). Release builds carry the ingest key (CRASH_REPORTER_KEY, the
+    // release workflow's secret); other builds keep reports but never send them.
+    let reporter = dirs::config_dir().map(|dir| {
+        crash_report::install(crash_report::Config::new(
+            env!("CARGO_PKG_VERSION"),
+            option_env!("CRASH_REPORTER_KEY"),
+            dir.join("instant-astronomer"),
+        ))
+    });
+
     run(
-        ShellConfig::new("Instant-Astronomer").with_logical_size(1024.0, 768.0),
-        |_init| {
-            let (app, handles) = build_astronomer_app(load_default_font(), NativePlatform);
+        ShellConfig::new(APP_NAME).with_logical_size(1024.0, 768.0),
+        move |_init| {
+            let font = load_default_font();
+            // Reports a previous run left: send them, or ask once (the answer
+            // is remembered).
+            let mut overlays = Vec::new();
+            if let Some(reporter) = &reporter {
+                match reporter.next_step() {
+                    crash_report::NextStep::Send => reporter.send_pending(),
+                    crash_report::NextStep::Ask(count) => overlays.push(
+                        crash_report::prompt::sheet(reporter, APP_NAME, count, Arc::clone(&font)),
+                    ),
+                    crash_report::NextStep::Nothing => {}
+                }
+            }
+            let (app, handles) = build_astronomer_app_with(font, NativePlatform, overlays);
             Ok((app, AstronomerHost { handles }))
         },
     )
