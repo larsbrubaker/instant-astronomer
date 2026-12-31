@@ -31,6 +31,7 @@ pub mod widgets {
 mod clock;
 mod control_panel;
 mod fusion;
+mod landmarks;
 mod menu;
 mod search_panel;
 
@@ -147,6 +148,9 @@ pub fn build_astronomer_app_with<P: AstronomerPlatform>(
     platform: P,
     overlays: Vec<Box<dyn agg_gui::widget::Widget>>,
 ) -> (App, AstronomerHandles) {
+    // agg-gui paints its own overlays (the on-screen keyboard's key labels)
+    // in the system font and draws no text for them without one.
+    agg_gui::font_settings::set_system_font(Some(Arc::clone(&font)));
     let platform = Rc::new(platform);
     // Closure the SkyView calls every frame to format rise/set in the
     // user's local time. Wraps the platform Rc by clone — the
@@ -222,6 +226,7 @@ pub fn build_astronomer_app_with<P: AstronomerPlatform>(
         Rc::clone(&local_offset_fn),
         Rc::clone(&toast),
         Rc::clone(&search_target),
+        Rc::clone(&fusion_seeded),
     );
     let tape_widget = HorizonTapeWidget::new(Arc::clone(&font), Rc::clone(&view_quat));
 

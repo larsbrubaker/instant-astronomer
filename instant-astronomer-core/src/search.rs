@@ -1,5 +1,5 @@
 //! Object search: match a free-text query against the catalog of named
-//! stars, Solar System bodies, and constellations, and resolve a chosen
+//! stars, Solar System bodies, constellations and asterisms, and resolve a chosen
 //! target back to live equatorial coordinates for the on-sky finder.
 //!
 //! Mirrors the city-search backend in [`crate::cities`] but for celestial
@@ -10,12 +10,9 @@
 //! finder. Keeping the catalog math here means both consumers agree on how
 //! a name maps to a sky position.
 
-use std::f64::consts::PI;
-
-use nalgebra::Vector3;
-
+use crate::landmarks::landmarks;
 use crate::math::EquatorialCoords;
-use crate::stars::{all_stars, calculate_solar_system_bodies, CONSTELLATION_LINES, SPACECRAFT};
+use crate::stars::{all_stars, calculate_solar_system_bodies, SPACECRAFT};
 
 /// How a [`SearchTarget`] resolves back to equatorial coordinates.
 #[derive(Debug, Clone)]
@@ -35,23 +32,49 @@ pub struct SearchTarget {
     pub name: String,
     pub kind: SearchKind,
     /// Short category label shown in the results list ("Star", "Planet",
-    /// "Constellation", "Sun", "Moon").
+    /// "Constellation", "Asterism", "Sun", "Moon").
     pub category: &'static str,
+}
+
+impl SearchTarget {
+    /// Whether this is a group of stars rather than one object.
+    pub fn is_pattern(&self) -> bool {
+        matches!(self.category, "Asterism" | "Constellation")
+    }
 }
 
 /// Maximum number of results surfaced in the live list. Keeps the overlay
 /// compact and the per-keystroke scan bounded.
 pub const MAX_RESULTS: usize = 8;
 
-/// Rank a candidate name against a lowercased query. `Some(0)` for a
-/// prefix match (ranked first), `Some(1)` for a substring match, `None`
-/// when it doesn't match at all.
-fn match_rank(name: &str, query_lc: &str) -> Option<u8> {
-    let lname = name.to_lowercase();
-    if lname.starts_with(query_lc) {
+/// Text as the matcher compares it: lower case, single spaces, no
+/// apostrophes (typed straight, curly or not at all) and no leading "the".
+fn normalize(text: &str) -> String {
+    let plain: String = text
+        .to_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}' | '\u{2018}'))
+        .map(|c| if c == '\u{f6}' { 'o' } else { c }) // Boötes
+        .collect();
+    let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    match words.strip_prefix("the ") {
+        // "the w" (Cassiopeia) keeps its article: "w" alone says nothing.
+        Some(rest) if rest.len() > 1 => rest.to_string(),
+        _ => words,
+    }
+}
+
+/// Rank a candidate name against a [`normalize`]d query: `Some(0)` for the
+/// whole name, `Some(1)` for a prefix, `Some(2)` for a substring, `None` when
+/// it doesn't match at all.
+fn match_rank(name: &str, query: &str) -> Option<u8> {
+    let name = normalize(name);
+    if name == query {
         Some(0)
-    } else if lname.contains(query_lc) {
+    } else if name.starts_with(query) {
         Some(1)
+    } else if name.contains(query) {
+        Some(2)
     } else {
         None
     }
@@ -69,14 +92,15 @@ fn solar_category(name: &str) -> &'static str {
 /// Search the celestial catalog for objects matching `query`.
 ///
 /// Matches (case-insensitive) across named Solar System bodies, tracked
-/// spacecraft, named stars, and constellation names. Prefix matches rank
-/// ahead of substring matches; within a rank, ordering follows the scan
-/// order (bodies, then spacecraft, then stars, then constellations) which
+/// spacecraft, named stars, asterisms and constellations, by their everyday
+/// names too. A whole-name match ranks first, then prefix matches, then
+/// substring matches; within a rank, ordering follows the scan
+/// order (bodies, then spacecraft, stars, asterisms and constellations) which
 /// roughly tracks how interesting each hit is. Returns at most
 /// [`MAX_RESULTS`] entries. `now_ms` is needed to place the Solar System
 /// bodies so they can be matched by name.
 pub fn search_objects(query: &str, now_ms: i64) -> Vec<SearchTarget> {
-    let q = query.trim().to_lowercase();
+    let q = normalize(query);
     if q.is_empty() {
         return Vec::new();
     }
@@ -125,23 +149,26 @@ pub fn search_objects(query: &str, now_ms: i64) -> Vec<SearchTarget> {
         }
     }
 
-    let mut seen: Vec<&str> = Vec::new();
-    for line in CONSTELLATION_LINES {
-        if seen.contains(&line.constellation_name) {
-            continue;
-        }
-        seen.push(line.constellation_name);
-        if let Some(rank) = match_rank(line.constellation_name, &q) {
-            if let Some(coords) = constellation_centroid(line.constellation_name) {
-                scored.push((
-                    rank,
-                    SearchTarget {
-                        name: line.constellation_name.to_string(),
-                        kind: SearchKind::Fixed(coords),
-                        category: "Constellation",
-                    },
-                ));
-            }
+    for mark in landmarks() {
+        // The best of its names; on a tie the proper name, which comes first.
+        let best = std::iter::once(&mark.name)
+            .chain(mark.also)
+            .filter_map(|n| match_rank(n, &q).map(|rank| (rank, *n)))
+            .min_by_key(|(rank, _)| *rank);
+        if let Some((rank, matched)) = best {
+            let name = if matched == mark.name {
+                mark.name.to_string()
+            } else {
+                format!("{} ({matched})", mark.name)
+            };
+            scored.push((
+                rank,
+                SearchTarget {
+                    name,
+                    kind: SearchKind::Fixed(mark.coords),
+                    category: mark.category,
+                },
+            ));
         }
     }
 
@@ -160,58 +187,6 @@ pub fn resolve_target_coords(target: &SearchTarget, now_ms: i64) -> Option<Equat
             .find(|b| b.name == target.name)
             .map(|b| b.coords),
     }
-}
-
-/// Average position of a constellation's member stars, returned as a
-/// single equatorial coordinate to "point at the constellation". Computed
-/// as the normalized mean of the member stars' unit vectors so it behaves
-/// correctly across the RA = 0/2π seam. `None` if no member star resolves.
-fn constellation_centroid(name: &str) -> Option<EquatorialCoords> {
-    let stars = all_stars();
-    let mut ids: Vec<u32> = Vec::new();
-    for line in CONSTELLATION_LINES {
-        if line.constellation_name != name {
-            continue;
-        }
-        if !ids.contains(&line.from_id) {
-            ids.push(line.from_id);
-        }
-        if !ids.contains(&line.to_id) {
-            ids.push(line.to_id);
-        }
-    }
-
-    let mut sum = Vector3::new(0.0, 0.0, 0.0);
-    let mut count = 0u32;
-    for id in ids {
-        if let Some(star) = stars.iter().find(|s| s.id == id) {
-            sum += equatorial_unit_vector(star.coords);
-            count += 1;
-        }
-    }
-    if count == 0 || sum.norm() < 1e-9 {
-        return None;
-    }
-    Some(unit_vector_to_equatorial(sum))
-}
-
-/// Equatorial (RA/Dec) to a 3D unit vector. X toward (RA=0, Dec=0), Z
-/// toward the north celestial pole. Frame-internal; only used for the
-/// centroid average, so it just needs to be self-consistent.
-fn equatorial_unit_vector(c: EquatorialCoords) -> Vector3<f64> {
-    let cd = c.dec.cos();
-    Vector3::new(cd * c.ra.cos(), cd * c.ra.sin(), c.dec.sin())
-}
-
-/// Inverse of [`equatorial_unit_vector`] — RA wrapped to `[0, 2π)`.
-fn unit_vector_to_equatorial(v: Vector3<f64>) -> EquatorialCoords {
-    let r = v.norm().max(1e-12);
-    let dec = (v.z / r).asin();
-    let mut ra = v.y.atan2(v.x);
-    if ra < 0.0 {
-        ra += 2.0 * PI;
-    }
-    EquatorialCoords { ra, dec }
 }
 
 #[cfg(test)]
@@ -329,24 +304,49 @@ mod tests {
     }
 
     #[test]
-    fn orion_centroid_sits_among_its_stars() {
-        // Orion's member stars cluster near RA ~1.4 rad, Dec ~0 rad. The
-        // centroid must land in that neighbourhood, not at some seam.
-        let c = constellation_centroid("Orion").expect("Orion has member stars");
-        assert!(
-            (1.2..1.7).contains(&c.ra),
-            "Orion centroid RA out of expected range: {}",
-            c.ra
-        );
-        assert!(
-            (-0.3..0.3).contains(&c.dec),
-            "Orion centroid Dec out of expected range: {}",
-            c.dec
-        );
+    fn finds_the_big_dipper_and_other_asterisms() {
+        for (query, name) in [
+            ("big dipper", "Big Dipper"),
+            ("the Big Dipper", "Big Dipper"),
+            ("  big  dipper ", "Big Dipper"),
+            ("dipper", "Big Dipper"),
+            ("orions belt", "Orion's Belt"),
+            ("orion\u{2019}s belt", "Orion's Belt"),
+            ("summer tri", "Summer Triangle"),
+            ("cassiopeia", "Cassiopeia"),
+            ("bo\u{f6}tes", "Bootes"),
+            ("delphinus", "Delphinus"),
+        ] {
+            let results = search_objects(query, NOW);
+            assert_eq!(results.first().map(|t| t.name.as_str()), Some(name), "{query:?}");
+        }
     }
 
     #[test]
-    fn unknown_constellation_has_no_centroid() {
-        assert!(constellation_centroid("Nonexistent").is_none());
+    fn everyday_names_find_the_pattern_and_say_which_name_matched() {
+        for (query, name) in [
+            ("plough", "Big Dipper (Plough)"),
+            ("great bear", "Ursa Major (Great Bear)"),
+            ("southern cross", "Crux (Southern Cross)"),
+            ("seven sisters", "Pleiades (Seven Sisters)"),
+        ] {
+            let results = search_objects(query, NOW);
+            assert_eq!(results.first().map(|t| t.name.as_str()), Some(name), "{query:?}");
+        }
+    }
+
+    #[test]
+    fn only_star_groups_are_patterns() {
+        assert!(search_objects("big dipper", NOW)[0].is_pattern());
+        assert!(search_objects("orion", NOW)[0].is_pattern());
+        assert!(!search_objects("vega", NOW)[0].is_pattern());
+        assert!(!search_objects("mars", NOW)[0].is_pattern());
+    }
+
+    #[test]
+    fn an_exact_name_comes_before_longer_ones() {
+        assert_eq!(search_objects("leo", NOW)[0].name, "Leo");
+        assert_eq!(search_objects("ara", NOW)[0].name, "Ara");
+        assert_eq!(search_objects("orion", NOW)[0].name, "Orion");
     }
 }

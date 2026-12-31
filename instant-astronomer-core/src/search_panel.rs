@@ -26,6 +26,7 @@ use agg_gui::geometry::{Point, Rect, Size};
 use agg_gui::layout_props::{HAnchor, Insets, VAnchor};
 use agg_gui::text::{measure_advance, Font};
 use agg_gui::widget::Widget;
+use agg_gui::widgets::on_screen_keyboard::EnterAction;
 use agg_gui::widgets::{Button, Conditional, Container, FlexColumn, FlexRow, TextField};
 
 use crate::icons::{load_icon_font, FA_TIMES};
@@ -67,6 +68,13 @@ pub(crate) struct SearchState {
 }
 
 impl SearchState {
+    /// Go to the best match for `query`, if there is one: what Enter does.
+    fn select_first(&self, query: &str) {
+        if let Some(target) = search_objects(query, self.timestamp_ms.get()).into_iter().next() {
+            self.select(target);
+        }
+    }
+
     /// Commit a chosen target (enter locked mode).
     fn select(&self, target: SearchTarget) {
         *self.target.borrow_mut() = Some(target);
@@ -100,12 +108,18 @@ pub(crate) fn build_search_panel(font: Arc<Font>, state: SearchState) -> Box<dyn
 
     let text_field = {
         let query = Rc::clone(&state.query);
+        let enter_state = state.clone();
         TextField::new(Arc::clone(&font))
             .with_placeholder("Search stars, planets, constellations...")
             .with_text_cell(Rc::clone(&query))
             .with_focus_id(SEARCH_FIELD_FOCUS_ID)
             .with_padding(6.0)
             .with_min_size(Size::new(0.0, SEARCH_INPUT_H))
+            // Star names aren't English words: autocorrect turns them into
+            // ones that are.
+            .with_autocorrect(false)
+            .with_enter_action(EnterAction::Search)
+            .on_enter(move |s| enter_state.select_first(s))
             .on_change(move |s| {
                 *query.borrow_mut() = s.to_string();
                 agg_gui::animation::request_draw();
@@ -581,6 +595,18 @@ mod tests {
         );
         // Query is cleared so the list collapses behind the banner.
         assert!(state.query.borrow().is_empty());
+    }
+
+    /// Enter goes to the best match, so "big dipper" + Enter is enough; with
+    /// no match it leaves the search open.
+    #[test]
+    fn enter_commits_the_best_match() {
+        let state = make_state("");
+        state.select_first("zzz");
+        assert!(!state.has_target.get());
+        state.select_first("big dipper");
+        assert!(state.has_target.get());
+        assert_eq!(state.target.borrow().as_ref().unwrap().name, "Big Dipper");
     }
 
     /// Tapping the "Looking for" banner drops the target and returns the

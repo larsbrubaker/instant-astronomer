@@ -13,6 +13,7 @@
 //! pins an info card on it — the core "what's that bright thing on the
 //! horizon?" lookup the app was built for.
 
+mod fly_to;
 mod geometry;
 mod hud;
 mod moon_phase;
@@ -169,6 +170,11 @@ pub struct SkyViewWidget {
     /// Active search target (set by the search panel). When `Some`, the
     /// finder overlay points the user toward it. See `target_finder`.
     search_target: Rc<RefCell<Option<crate::search::SearchTarget>>>,
+    /// Set once a device-orientation event has arrived (see
+    /// [`crate::AstronomerHandles::fusion_seeded`]).
+    sensors_seen: Rc<Cell<bool>>,
+    /// Turns the view to a newly picked search target.
+    fly_to: fly_to::FlyTo,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -196,6 +202,7 @@ impl SkyViewWidget {
         local_offset_fn: Rc<dyn Fn() -> i32>,
         toast: crate::toast::ToastCell,
         search_target: Rc<RefCell<Option<crate::search::SearchTarget>>>,
+        sensors_seen: Rc<Cell<bool>>,
     ) -> Self {
         Self {
             bounds: Rect::default(),
@@ -216,6 +223,8 @@ impl SkyViewWidget {
             painted_lines: RefCell::new(Vec::new()),
             selected: None,
             search_target,
+            sensors_seen,
+            fly_to: fly_to::FlyTo::default(),
         }
     }
 
@@ -408,6 +417,7 @@ impl Widget for SkyViewWidget {
                         focal_length,
                     );
                     self.view_quat.set(new_quat);
+                    self.fly_to.cancel();
                     agg_gui::animation::request_draw();
                 }
                 down.last = *pos;
@@ -481,8 +491,6 @@ impl Widget for SkyViewWidget {
         // implements.
         let cal_offset = self.calibration_yaw.get();
         let q_cal = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), -cal_offset);
-        let effective_quat = self.view_quat.get() * q_cal;
-        let rot = effective_quat.to_rotation_matrix().into_inner();
 
         // State cells hold latitude / longitude in **degrees** (user-facing
         // units, matching the city DB and what the status readout displays);
@@ -492,6 +500,21 @@ impl Widget for SkyViewWidget {
             self.longitude.get().to_radians(),
         );
         let lat = self.latitude.get().to_radians();
+
+        // Turn to a newly picked search target, unless the phone's sensors
+        // aim the view: there the finder's arrow says where to point it.
+        let sensors_aim = self.use_device_orientation.get() && self.sensors_seen.get();
+        let target = self.search_target.borrow().as_ref().and_then(|t| {
+            let coords = crate::search::resolve_target_coords(t, self.timestamp_ms.get())?;
+            Some((t.name.clone(), equatorial_to_horizontal(coords, lat, lst)))
+        });
+        let view = self.view_quat.get();
+        if let Some(turned) = self.fly_to.step(target, view, q_cal, sensors_aim, Instant::now()) {
+            self.view_quat.set(turned);
+            agg_gui::animation::request_draw();
+        }
+        let effective_quat = self.view_quat.get() * q_cal;
+        let rot = effective_quat.to_rotation_matrix().into_inner();
 
         // Constellation lines (optional).
         if self.show_constellations.get() {
@@ -701,15 +724,19 @@ impl Widget for SkyViewWidget {
         // Centre reticle (circle) + name printed below it when a body
         // is actually inside the ring. Lets the user "aim" the reticle
         // at a bright object and read off what it is, reading just
-        // below where their eye already is.
+        // below where their eye already is. Not while the search is for a
+        // whole pattern: the card would cover part of it.
+        let on_pattern = self.search_target.borrow().as_ref().is_some_and(|t| t.is_pattern());
+        let (bodies, lines): (&[_], &[_]) =
+            if on_pattern { (&[], &[]) } else { (&painted, &painted_lines) };
         hud::paint_centre_reticle(
             ctx,
             Arc::clone(&self.font),
             w,
             h,
             centre_alt,
-            &painted,
-            &painted_lines,
+            bodies,
+            lines,
         );
 
         // Sticky info card from a tap. Bodies re-resolve their

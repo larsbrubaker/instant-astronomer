@@ -467,6 +467,9 @@ pub(crate) fn build_control_panel<P: AstronomerPlatform>(
         let search_on_enter = Rc::clone(&run_search);
         TextField::new(Arc::clone(&font))
             .with_placeholder("Search city (e.g. Irvine, London, Tokyo)...")
+            // Autocorrect would turn place names into English words.
+            .with_autocorrect(false)
+            .with_enter_action(agg_gui::widgets::on_screen_keyboard::EnterAction::Search)
             .on_change(move |s| {
                 *text.borrow_mut() = s.to_string();
                 // Live search-as-you-type: cheap (~150-entry linear
